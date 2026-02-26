@@ -1,0 +1,466 @@
+﻿@page "/issue/{IssueId:int}"
+@inject IssueService IssueService
+@inject ProjectService ProjectService
+@inject SprintService SprintService
+@inject UserService UserService
+@inject NavigationManager Nav
+@rendermode InteractiveServer
+
+<PageTitle>@(issue?.Key ?? "Issue") - @(issue?.Title ?? "Loading")</PageTitle>
+
+@if (issue == null)
+{
+    <div class="loading-spinner">Loading...</div>
+}
+else
+{
+    <div class="page-header">
+        <div class="page-breadcrumb">
+            <a href="/projects">Projects</a>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+            <a href="/project/@issue.ProjectId/board">@issue.Project?.Name</a>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+            <a href="/project/@issue.ProjectId/issues">Issues</a>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+            <span>@issue.Key</span>
+        </div>
+        <div class="page-header-top" style="align-items:flex-start;">
+            <div style="display:flex; align-items:center; gap:8px;">
+                @GetTypeIconMarkup(issue.Type)
+                <span style="font-size:13px; color:var(--text-secondary);">@issue.Key</span>
+            </div>
+            <div style="display:flex; gap:8px;">
+                @if (!isEditing)
+                {
+                    <button class="btn btn-secondary" @onclick="StartEdit">Edit</button>
+                }
+                else
+                {
+                    <button class="btn btn-primary" @onclick="SaveChanges">Save</button>
+                    <button class="btn btn-secondary" @onclick="CancelEdit">Cancel</button>
+                }
+                <button class="btn btn-danger btn-sm" @onclick="DeleteIssue" style="margin-left:4px;">Delete</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="issue-detail-layout">
+        <!-- Main Content -->
+        <div class="issue-detail-main">
+            @if (!isEditing)
+            {
+                <h2 class="issue-detail-title">@issue.Title</h2>
+                <div class="issue-description">
+                    @if (string.IsNullOrWhiteSpace(issue.Description))
+                    {
+                        <span style="color:var(--text-muted);">No description provided.</span>
+                    }
+                    else
+                    {
+                        @issue.Description
+                    }
+                </div>
+            }
+            else
+            {
+                <div class="form-group">
+                    <label class="form-label">Title</label>
+                    <input class="form-control" @bind="editTitle" style="font-size:16px; font-weight:600;" />
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Description</label>
+                    <textarea class="form-control" rows="5" @bind="editDescription"></textarea>
+                </div>
+            }
+
+            <!-- Sub-issues -->
+            @if (issue.SubIssues.Any())
+            {
+                <div class="mt-4">
+                    <div style="font-size:13px; font-weight:600; margin-bottom:8px; color:var(--text-secondary);">
+                        CHILD ISSUES (@issue.SubIssues.Count)
+                    </div>
+                    <div class="issue-list">
+                        @foreach (var sub in issue.SubIssues)
+                        {
+                            <div class="issue-row" @onclick="() => GoToIssue(sub.Id)">
+                                <div>@GetTypeIconMarkup(sub.Type)</div>
+                                <span class="issue-key">@sub.Key</span>
+                                <div class="issue-title-cell">@sub.Title</div>
+                                <div>@GetStatusBadge(sub.Status)</div>
+                                <div>@GetPriorityIcon(sub.Priority)</div>
+                                <div>@(sub.StoryPoints?.ToString() ?? "-")</div>
+                                <div class="issue-assignee">
+                                    @if (sub.Assignee != null)
+                                    {
+                                        <div class="avatar-sm" style="background-color:@sub.Assignee.AvatarColor; width:20px; height:20px; font-size:8px;">@sub.Assignee.AvatarInitials</div>
+                                    }
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+
+            <!-- Activity / Comments -->
+            <div class="mt-4">
+                <div style="font-size:14px; font-weight:600; margin-bottom:12px; color:var(--text-primary);">
+                    Activity
+                </div>
+
+                <!-- Add comment -->
+                <div style="display:flex; gap:10px; margin-bottom:16px;">
+                    <div class="avatar-sm" style="background-color:#0052CC; flex-shrink:0;">AJ</div>
+                    <div style="flex:1;">
+                        @if (!isAddingComment)
+                        {
+                            <div class="form-control" style="cursor:text; color:var(--text-muted);" @onclick="() => isAddingComment = true">
+                                Add a comment...
+                            </div>
+                        }
+                        else
+                        {
+                            <textarea class="form-control" rows="3" placeholder="Add a comment..." @bind="newComment" autofocus></textarea>
+                            <div style="display:flex; gap:8px; margin-top:8px;">
+                                <button class="btn btn-primary btn-sm" @onclick="AddComment" disabled="@string.IsNullOrWhiteSpace(newComment)">Save</button>
+                                <button class="btn btn-secondary btn-sm" @onclick="() => { isAddingComment = false; newComment = string.Empty; }">Cancel</button>
+                            </div>
+                        }
+                    </div>
+                </div>
+
+                <!-- Comment list -->
+                @foreach (var comment in issue.Comments.OrderByDescending(c => c.CreatedAt))
+                {
+                    <div class="comment-item">
+                        <div class="avatar-sm" style="background-color:@comment.Author?.AvatarColor; flex-shrink:0;">
+                            @comment.Author?.AvatarInitials
+                        </div>
+                        <div class="comment-content">
+                            <div class="comment-author">
+                                @comment.Author?.Name
+                                <span class="comment-time">@GetTimeAgo(comment.CreatedAt)</span>
+                                @if (comment.IsEdited) { <span class="comment-time">(edited)</span> }
+                            </div>
+                            <div class="comment-text">@comment.Content</div>
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+
+        <!-- Sidebar -->
+        <div class="issue-detail-sidebar">
+            <div class="card">
+                <div class="card-header">
+                    <h3 class="card-title">Details</h3>
+                </div>
+                <div style="padding:12px 16px;">
+                    <!-- Status -->
+                    <div class="issue-meta-row">
+                        <span class="issue-meta-label">Status</span>
+                        <div class="issue-meta-value">
+                            <select class="form-select" style="width:100%; font-size:12px; padding:4px 8px;"
+                                    @bind="issueStatus" @bind:after="UpdateStatus">
+                                <option value="@IssueStatus.Todo">To Do</option>
+                                <option value="@IssueStatus.InProgress">In Progress</option>
+                                <option value="@IssueStatus.InReview">In Review</option>
+                                <option value="@IssueStatus.Done">Done</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Priority -->
+                    <div class="issue-meta-row">
+                        <span class="issue-meta-label">Priority</span>
+                        <div class="issue-meta-value">
+                            @if (isEditing)
+                            {
+                                <select class="form-select" style="width:100%; font-size:12px; padding:4px 8px;" @bind="editPriority">
+                                    <option value="@IssuePriority.Highest">Highest</option>
+                                    <option value="@IssuePriority.High">High</option>
+                                    <option value="@IssuePriority.Medium">Medium</option>
+                                    <option value="@IssuePriority.Low">Low</option>
+                                    <option value="@IssuePriority.Lowest">Lowest</option>
+                                </select>
+                            }
+                            else
+                            {
+                                <div style="display:flex; align-items:center; gap:6px;">
+                                    @GetPriorityIcon(issue.Priority)
+                                    <span style="font-size:13px;">@issue.Priority</span>
+                                </div>
+                            }
+                        </div>
+                    </div>
+
+                    <!-- Assignee -->
+                    <div class="issue-meta-row">
+                        <span class="issue-meta-label">Assignee</span>
+                        <div class="issue-meta-value">
+                            @if (isEditing)
+                            {
+                                <select class="form-select" style="width:100%; font-size:12px; padding:4px 8px;" @bind="editAssigneeId">
+                                    <option value="">Unassigned</option>
+                                    @foreach (var m in members)
+                                    {
+                                        <option value="@m.Id">@m.Name</option>
+                                    }
+                                </select>
+                            }
+                            else if (issue.Assignee != null)
+                            {
+                                <div style="display:flex; align-items:center; gap:8px;">
+                                    <div class="avatar-sm" style="background-color:@issue.Assignee.AvatarColor; width:22px; height:22px; font-size:8px;">@issue.Assignee.AvatarInitials</div>
+                                    <span style="font-size:13px;">@issue.Assignee.Name</span>
+                                </div>
+                            }
+                            else
+                            {
+                                <span style="font-size:13px; color:var(--text-muted);">Unassigned</span>
+                            }
+                        </div>
+                    </div>
+
+                    <!-- Reporter -->
+                    <div class="issue-meta-row">
+                        <span class="issue-meta-label">Reporter</span>
+                        <div class="issue-meta-value">
+                            @if (issue.Reporter != null)
+                            {
+                                <div style="display:flex; align-items:center; gap:8px;">
+                                    <div class="avatar-sm" style="background-color:@issue.Reporter.AvatarColor; width:22px; height:22px; font-size:8px;">@issue.Reporter.AvatarInitials</div>
+                                    <span style="font-size:13px;">@issue.Reporter.Name</span>
+                                </div>
+                            }
+                        </div>
+                    </div>
+
+                    <!-- Sprint -->
+                    <div class="issue-meta-row">
+                        <span class="issue-meta-label">Sprint</span>
+                        <div class="issue-meta-value">
+                            <span style="font-size:13px; color:var(--text-secondary);">
+                                @(issue.Sprint?.Name ?? "Backlog")
+                            </span>
+                        </div>
+                    </div>
+
+                    <!-- Story Points -->
+                    <div class="issue-meta-row">
+                        <span class="issue-meta-label">Points</span>
+                        <div class="issue-meta-value">
+                            @if (isEditing)
+                            {
+                                <input type="number" class="form-control" style="font-size:12px; padding:4px 8px;" @bind="editStoryPoints" />
+                            }
+                            else
+                            {
+                                <span style="font-size:13px;">@(issue.StoryPoints?.ToString() ?? "None")</span>
+                            }
+                        </div>
+                    </div>
+
+                    <!-- Due Date -->
+                    <div class="issue-meta-row">
+                        <span class="issue-meta-label">Due Date</span>
+                        <div class="issue-meta-value">
+                            @if (isEditing)
+                            {
+                                <input type="date" class="form-control" style="font-size:12px; padding:4px 8px;" @bind="editDueDate" />
+                            }
+                            else
+                            {
+                                <span style="font-size:13px; color:@(IsOverdue() ? "var(--jira-red)" : "var(--text-primary)");">
+                                    @(issue.DueDate?.ToString("MMM dd, yyyy") ?? "None")
+                                    @(IsOverdue() ? " (Overdue)" : "")
+                                </span>
+                            }
+                        </div>
+                    </div>
+
+                    <!-- Created / Updated -->
+                    <div class="issue-meta-row">
+                        <span class="issue-meta-label">Created</span>
+                        <div class="issue-meta-value" style="font-size:12px; color:var(--text-muted);">
+                            @issue.CreatedAt.ToString("MMM dd, yyyy")
+                        </div>
+                    </div>
+                    <div class="issue-meta-row">
+                        <span class="issue-meta-label">Updated</span>
+                        <div class="issue-meta-value" style="font-size:12px; color:var(--text-muted);">
+                            @GetTimeAgo(issue.UpdatedAt)
+                        </div>
+                    </div>
+
+                    <!-- Labels -->
+                    @if (issue.Labels.Any())
+                    {
+                        <div class="issue-meta-row" style="align-items:flex-start;">
+                            <span class="issue-meta-label">Labels</span>
+                            <div class="issue-meta-value">
+                                <div style="display:flex; flex-wrap:wrap; gap:4px;">
+                                    @foreach (var il in issue.Labels)
+                                    {
+                                        <span class="label-chip" style="background-color:@il.Label.Color">@il.Label.Name</span>
+                                    }
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <!-- Project Info -->
+            <div class="card mt-3">
+                <div class="card-header">
+                    <h3 class="card-title">Project</h3>
+                </div>
+                <div style="padding:12px 16px; display:flex; align-items:center; gap:10px;">
+                    <div class="project-avatar" style="background-color:@issue.Project?.AvatarColor; width:32px; height:32px; font-size:12px;">
+                        @issue.Project?.AvatarInitials
+                    </div>
+                    <div>
+                        <div style="font-size:13px; font-weight:600;">@issue.Project?.Name</div>
+                        <div style="font-size:11px; color:var(--text-muted);">@issue.Project?.Type project</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public int IssueId { get; set; }
+
+    private void GoToIssue(int id) => Nav.NavigateTo("/issue/" + id);
+
+    private Issue? issue;
+    private List<AppUser> members = new();
+
+    // Edit state
+    private bool isEditing;
+    private string editTitle = "";
+    private string editDescription = "";
+    private IssuePriority editPriority;
+    private int? editAssigneeId;
+    private int? editStoryPoints;
+    private DateTime? editDueDate;
+
+    // Status (live update)
+    private IssueStatus issueStatus;
+
+    // Comment state
+    private bool isAddingComment;
+    private string newComment = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        issue = await IssueService.GetIssueByIdAsync(IssueId);
+        if (issue == null) { Nav.NavigateTo("/projects"); return; }
+
+        issueStatus = issue.Status;
+        members = await UserService.GetProjectMembersAsync(issue.ProjectId);
+    }
+
+    private void StartEdit()
+    {
+        editTitle = issue!.Title;
+        editDescription = issue.Description;
+        editPriority = issue.Priority;
+        editAssigneeId = issue.AssigneeId;
+        editStoryPoints = issue.StoryPoints;
+        editDueDate = issue.DueDate;
+        isEditing = true;
+    }
+
+    private async Task SaveChanges()
+    {
+        if (issue == null) return;
+        issue.Title = editTitle;
+        issue.Description = editDescription;
+        issue.Priority = editPriority;
+        issue.AssigneeId = editAssigneeId;
+        issue.StoryPoints = editStoryPoints;
+        issue.DueDate = editDueDate;
+        await IssueService.UpdateIssueAsync(issue);
+        isEditing = false;
+        issue = await IssueService.GetIssueByIdAsync(IssueId);
+    }
+
+    private void CancelEdit()
+    {
+        isEditing = false;
+    }
+
+    private async Task UpdateStatus()
+    {
+        if (issue == null) return;
+        await IssueService.UpdateIssueStatusAsync(issue.Id, issueStatus);
+        issue.Status = issueStatus;
+    }
+
+    private async Task AddComment()
+    {
+        if (string.IsNullOrWhiteSpace(newComment) || issue == null) return;
+        var comment = new Comment
+        {
+            Content = newComment,
+            IssueId = issue.Id,
+            AuthorId = 1
+        };
+        await IssueService.AddCommentAsync(comment);
+        newComment = "";
+        isAddingComment = false;
+        issue = await IssueService.GetIssueByIdAsync(IssueId);
+    }
+
+    private async Task DeleteIssue()
+    {
+        if (issue == null) return;
+        var projectId = issue.ProjectId;
+        await IssueService.DeleteIssueAsync(issue.Id);
+        Nav.NavigateTo("/project/" + projectId + "/issues");
+    }
+
+    private bool IsOverdue() =>
+        issue?.DueDate.HasValue == true && issue.DueDate.Value.Date < DateTime.UtcNow.Date && issue.Status != IssueStatus.Done;
+
+    private string GetTimeAgo(DateTime dt)
+    {
+        var diff = DateTime.UtcNow - dt;
+        if (diff.TotalMinutes < 1) return "just now";
+        if (diff.TotalMinutes < 60) return $"{(int)diff.TotalMinutes}m ago";
+        if (diff.TotalHours < 24) return $"{(int)diff.TotalHours}h ago";
+        if (diff.TotalDays < 7) return $"{(int)diff.TotalDays}d ago";
+        return dt.ToString("MMM dd, yyyy");
+    }
+
+    private MarkupString GetTypeIconMarkup(IssueType type) => type switch
+    {
+        IssueType.Epic => new MarkupString("<svg width='16' height='16' viewBox='0 0 24 24' fill='#6554C0'><polygon points='13 2 3 14 12 14 11 22 21 10 12 10 13 2'/></svg>"),
+        IssueType.Story => new MarkupString("<svg width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='#36B37E' stroke-width='2'><path d='M12 2L2 7l10 5 10-5-10-5z'/></svg>"),
+        IssueType.Bug => new MarkupString("<svg width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='#FF5630' stroke-width='2'><circle cx='12' cy='12' r='10'/><line x1='12' y1='8' x2='12' y2='12'/></svg>"),
+        IssueType.Task => new MarkupString("<svg width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='#4C9AFF' stroke-width='2'><polyline points='9 11 12 14 22 4'/><path d='M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11'/></svg>"),
+        _ => new MarkupString("")
+    };
+
+    private MarkupString GetStatusBadge(IssueStatus status) => status switch
+    {
+        IssueStatus.Todo => new MarkupString("<span class='badge badge-todo'>To Do</span>"),
+        IssueStatus.InProgress => new MarkupString("<span class='badge badge-inprogress'>In Progress</span>"),
+        IssueStatus.InReview => new MarkupString("<span class='badge badge-inreview'>In Review</span>"),
+        IssueStatus.Done => new MarkupString("<span class='badge badge-done'>Done</span>"),
+        _ => new MarkupString("")
+    };
+
+    private MarkupString GetPriorityIcon(IssuePriority priority) => priority switch
+    {
+        IssuePriority.Highest => new MarkupString("<span class='priority-highest'>&#9650;&#9650;</span>"),
+        IssuePriority.High => new MarkupString("<span class='priority-high'>&#9650;</span>"),
+        IssuePriority.Medium => new MarkupString("<span class='priority-medium'>&#9679;</span>"),
+        IssuePriority.Low => new MarkupString("<span class='priority-low'>&#9660;</span>"),
+        IssuePriority.Lowest => new MarkupString("<span class='priority-lowest'>&#9660;&#9660;</span>"),
+        _ => new MarkupString("")
+    };
+}

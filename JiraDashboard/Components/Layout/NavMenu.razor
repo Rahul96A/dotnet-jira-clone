@@ -1,0 +1,131 @@
+@inject ProjectService ProjectService
+@inject NavigationManager Nav
+@rendermode InteractiveServer
+
+<nav class="jira-sidebar">
+    <div class="sidebar-header">
+        <div class="logo-container">
+            <div class="logo-icon">
+                <svg viewBox="0 0 32 32" fill="currentColor" width="28" height="28">
+                    <path d="M15.5 14H0.5A7.5 7.5 0 0 0 8 21.5h3V24A7.5 7.5 0 0 0 18.5 31.5V15A1 1 0 0 0 15.5 14z" fill="white"/>
+                    <path d="M22.8 7H7.8A7.5 7.5 0 0 1 15.3 14.5h3V17A7.5 7.5 0 0 1 25.8 24.5V8A1 1 0 0 0 22.8 7z" fill="rgba(255,255,255,0.6)"/>
+                    <path d="M30.1 0H15.1A7.5 7.5 0 0 1 22.6 7.5h3V10A7.5 7.5 0 0 1 33.1 17.5V1A1 1 0 0 0 30.1 0z" fill="rgba(255,255,255,0.3)"/>
+                </svg>
+            </div>
+            <span class="logo-text">JiraBoard</span>
+        </div>
+    </div>
+
+    <div class="sidebar-section">
+        <NavLink class="nav-item" href="/" Match="NavLinkMatch.All">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="3" y="3" width="7" height="7" rx="1"/>
+                <rect x="14" y="3" width="7" height="7" rx="1"/>
+                <rect x="3" y="14" width="7" height="7" rx="1"/>
+                <rect x="14" y="14" width="7" height="7" rx="1"/>
+            </svg>
+            <span>Dashboard</span>
+        </NavLink>
+
+        <NavLink class="nav-item" href="/projects">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+            </svg>
+            <span>Projects</span>
+        </NavLink>
+
+        <NavLink class="nav-item" href="/issues">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="10"/>
+                <line x1="12" y1="8" x2="12" y2="12"/>
+                <line x1="12" y1="16" x2="12.01" y2="16"/>
+            </svg>
+            <span>My Issues</span>
+        </NavLink>
+    </div>
+
+    @if (projects != null && projects.Count > 0)
+    {
+        <div class="sidebar-section">
+            <div class="sidebar-section-title">
+                <span>Recent Projects</span>
+                <a href="/projects" class="section-action">View all</a>
+            </div>
+            @foreach (var project in projects.Take(5))
+            {
+                <div class="nav-project-group">
+                    <div class="nav-project-header" @onclick="() => ToggleProject(project.Id)">
+                        <div class="project-avatar-sm" style="background-color: @project.AvatarColor">
+                            @project.AvatarInitials
+                        </div>
+                        <span class="project-name">@project.Name</span>
+                        <svg class="chevron @(expandedProjects.Contains(project.Id) ? "expanded" : "")" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+                            <polyline points="6 9 12 15 18 9"/>
+                        </svg>
+                    </div>
+                    @if (expandedProjects.Contains(project.Id))
+                    {
+                        <div class="nav-project-items">
+                            <NavLink class="nav-subitem" href="@($"/project/{project.Id}/board")">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+                                    <rect x="3" y="3" width="5" height="18" rx="1"/>
+                                    <rect x="10" y="3" width="5" height="12" rx="1"/>
+                                    <rect x="17" y="3" width="5" height="16" rx="1"/>
+                                </svg>
+                                Board
+                            </NavLink>
+                            <NavLink class="nav-subitem" href="@($"/project/{project.Id}/backlog")">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+                                    <line x1="8" y1="6" x2="21" y2="6"/>
+                                    <line x1="8" y1="12" x2="21" y2="12"/>
+                                    <line x1="8" y1="18" x2="21" y2="18"/>
+                                    <line x1="3" y1="6" x2="3.01" y2="6"/>
+                                    <line x1="3" y1="12" x2="3.01" y2="12"/>
+                                    <line x1="3" y1="18" x2="3.01" y2="18"/>
+                                </svg>
+                                Backlog
+                            </NavLink>
+                            <NavLink class="nav-subitem" href="@($"/project/{project.Id}/issues")">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+                                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                                    <polyline points="14 2 14 8 20 8"/>
+                                </svg>
+                                Issues
+                            </NavLink>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    }
+
+    <div class="sidebar-bottom">
+        <div class="user-profile">
+            <div class="user-avatar-nav" style="background-color: #0052CC">AJ</div>
+            <div class="user-info">
+                <div class="user-name">Alice Johnson</div>
+                <div class="user-role">Product Manager</div>
+            </div>
+        </div>
+    </div>
+</nav>
+
+@code {
+    private List<Project> projects = new();
+    private HashSet<int> expandedProjects = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        projects = await ProjectService.GetAllProjectsAsync();
+        if (projects.Count > 0)
+            expandedProjects.Add(projects[0].Id);
+    }
+
+    private void ToggleProject(int projectId)
+    {
+        if (expandedProjects.Contains(projectId))
+            expandedProjects.Remove(projectId);
+        else
+            expandedProjects.Add(projectId);
+    }
+}

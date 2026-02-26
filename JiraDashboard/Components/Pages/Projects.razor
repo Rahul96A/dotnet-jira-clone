@@ -1,0 +1,267 @@
+﻿@page "/projects"
+@inject ProjectService ProjectService
+@inject NavigationManager Nav
+@rendermode InteractiveServer
+
+<PageTitle>Projects - JiraBoard</PageTitle>
+
+<div class="page-header">
+    <div class="page-header-top">
+        <h1 class="page-title">Projects</h1>
+        <button class="btn btn-primary" @onclick="ShowCreateModal">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            Create Project
+        </button>
+    </div>
+</div>
+
+<!-- Search & Filter -->
+<div class="board-toolbar">
+    <div class="search-input-wrap">
+        <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+        </svg>
+        <input class="search-input" placeholder="Search projects..." @bind="searchQuery" @bind:event="oninput" />
+    </div>
+    <select class="filter-btn" @bind="filterType">
+        <option value="">All Types</option>
+        <option value="Scrum">Scrum</option>
+        <option value="Kanban">Kanban</option>
+    </select>
+</div>
+
+@if (projects == null)
+{
+    <div class="loading-spinner">Loading projects...</div>
+}
+else
+{
+    var filtered = projects.Where(p =>
+        (string.IsNullOrWhiteSpace(searchQuery) || p.Name.Contains(searchQuery, StringComparison.OrdinalIgnoreCase)) &&
+        (string.IsNullOrWhiteSpace(filterType) || p.Type == filterType)
+    ).ToList();
+
+    @if (!filtered.Any())
+    {
+        <div class="empty-state" style="padding:60px 20px;">
+            <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="#DFE1E6" stroke-width="1">
+                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+            </svg>
+            <div style="margin-top:16px; font-size:18px; font-weight:500;">No projects found</div>
+            <div style="margin-top:8px; font-size:14px;">Create your first project to get started</div>
+            <button class="btn btn-primary" style="margin-top:16px;" @onclick="ShowCreateModal">Create Project</button>
+        </div>
+    }
+    else
+    {
+        <div class="projects-grid">
+            @foreach (var project in filtered)
+            {
+                var stats = projectStats.GetValueOrDefault(project.Id);
+                <div class="project-card" @onclick="() => GoToBoard(project.Id)">
+                    <div class="project-card-header">
+                        <div class="project-avatar" style="background-color:@project.AvatarColor">
+                            @project.AvatarInitials
+                        </div>
+                        <div>
+                            <div class="project-card-name">@project.Name</div>
+                            <div class="project-card-type">@project.Key &bull; @project.Type</div>
+                        </div>
+                        <div style="margin-left:auto;">
+                            <span style="font-size:11px; padding:2px 8px; border-radius:10px; background:#EAE6FF; color:#403294;">@project.Category</span>
+                        </div>
+                    </div>
+
+                    <div class="project-card-desc">
+                        @(string.IsNullOrWhiteSpace(project.Description) ? "No description" : project.Description)
+                    </div>
+
+                    @if (stats != null)
+                    {
+                        <div style="margin-bottom:10px;">
+                            <div class="progress-bar-wrap">
+                                <div class="progress-bar-fill" style="width:@stats.CompletionPercentage.ToString("F0")%"></div>
+                            </div>
+                            <div style="font-size:11px; color:var(--text-muted); margin-top:3px;">
+                                @stats.DoneCount of @stats.TotalIssues issues completed
+                            </div>
+                        </div>
+                    }
+
+                    <div class="project-card-stats">
+                        @if (stats != null)
+                        {
+                            <div class="project-stat">
+                                <div class="project-stat-value">@stats.TotalIssues</div>
+                                <div class="project-stat-label">Issues</div>
+                            </div>
+                            <div class="project-stat">
+                                <div class="project-stat-value" style="color:var(--jira-blue);">@stats.InProgressCount</div>
+                                <div class="project-stat-label">In Progress</div>
+                            </div>
+                            <div class="project-stat">
+                                <div class="project-stat-value" style="color:var(--jira-red);">@stats.BugCount</div>
+                                <div class="project-stat-label">Bugs</div>
+                            </div>
+                        }
+                    </div>
+
+                    @if (project.Members.Any())
+                    {
+                        <div style="margin-top:10px; display:flex; align-items:center; justify-content:space-between;">
+                            <div class="project-members">
+                                @foreach (var member in project.Members.Take(5))
+                                {
+                                    <div class="member-avatar" style="background-color:@member.User?.AvatarColor" title="@member.User?.Name">
+                                        @member.User?.AvatarInitials
+                                    </div>
+                                }
+                                @if (project.Members.Count > 5)
+                                {
+                                    <div class="member-avatar" style="background:#DFE1E6; color:#42526E;">+@(project.Members.Count - 5)</div>
+                                }
+                            </div>
+                            <div style="display:flex; gap:8px;">
+                                <a href="/project/@project.Id/board" class="btn btn-ghost btn-sm" @onclick:stopPropagation>Board</a>
+                                <a href="/project/@project.Id/backlog" class="btn btn-ghost btn-sm" @onclick:stopPropagation>Backlog</a>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    }
+}
+
+<!-- Create Project Modal -->
+@if (showCreate)
+{
+    <div class="modal-overlay" @onclick="HideModal">
+        <div class="modal" @onclick:stopPropagation>
+            <div class="modal-header">
+                <h3 class="modal-title">Create Project</h3>
+                <button class="btn btn-ghost btn-icon" @onclick="HideModal">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+                    </svg>
+                </button>
+            </div>
+            <div class="modal-body">
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+                    <div class="form-group" style="grid-column:1/-1;">
+                        <label class="form-label">Project Name *</label>
+                        <input class="form-control" placeholder="My Awesome Project" value="@newProject.Name"
+                               @oninput="UpdateKey" />
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Project Key</label>
+                        <input class="form-control" placeholder="MAP" @bind="newProject.Key" style="text-transform:uppercase;" />
+                        <div style="font-size:11px; color:var(--text-muted); margin-top:3px;">Used for issue keys (e.g. MAP-1)</div>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Project Type</label>
+                        <select class="form-select" @bind="newProject.Type">
+                            <option value="Scrum">Scrum</option>
+                            <option value="Kanban">Kanban</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="grid-column:1/-1;">
+                        <label class="form-label">Description</label>
+                        <textarea class="form-control" rows="2" placeholder="What is this project about?" @bind="newProject.Description"></textarea>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Category</label>
+                        <select class="form-select" @bind="newProject.Category">
+                            <option value="Software">Software</option>
+                            <option value="Business">Business</option>
+                            <option value="Marketing">Marketing</option>
+                            <option value="Design">Design</option>
+                            <option value="Operations">Operations</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Color</label>
+                        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                            @foreach (var color in new[] { "#0052CC", "#36B37E", "#FF5630", "#FF991F", "#6554C0", "#00B8D9" })
+                            {
+                                <div style="width:28px; height:28px; border-radius:6px; background:@color; cursor:pointer;
+                                     border:2px solid @(newProject.AvatarColor == color ? "white" : "transparent");
+                                     outline:2px solid @(newProject.AvatarColor == color ? color : "transparent");
+                                     box-shadow:@(newProject.AvatarColor == color ? $"0 0 0 2px {color}" : "none");"
+                                     @onclick="() => newProject.AvatarColor = color">
+                                </div>
+                            }
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" @onclick="HideModal">Cancel</button>
+                <button class="btn btn-primary" @onclick="CreateProject" disabled="@(string.IsNullOrWhiteSpace(newProject.Name) || string.IsNullOrWhiteSpace(newProject.Key))">
+                    Create Project
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private void GoToBoard(int projectId) => Nav.NavigateTo("/project/" + projectId + "/board");
+
+    private List<Project>? projects;
+    private Dictionary<int, ProjectStats> projectStats = new();
+    private string searchQuery = "";
+    private string filterType = "";
+    private bool showCreate;
+    private Project newProject = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        projects = await ProjectService.GetAllProjectsAsync();
+        foreach (var p in projects)
+        {
+            projectStats[p.Id] = await ProjectService.GetProjectStatsAsync(p.Id);
+        }
+    }
+
+    private void UpdateKey(ChangeEventArgs e)
+    {
+        var name = e.Value?.ToString() ?? "";
+        if (name.Length > 0)
+        {
+            newProject.Key = string.Concat(name.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .Select(w => w[0])).ToUpper();
+            if (newProject.Key.Length > 6) newProject.Key = newProject.Key[..6];
+        }
+    }
+
+    private void ShowCreateModal()
+    {
+        newProject = new Project
+        {
+            Type = "Scrum",
+            Category = "Software",
+            AvatarColor = "#0052CC"
+        };
+        showCreate = true;
+    }
+
+    private void HideModal() => showCreate = false;
+
+    private async Task CreateProject()
+    {
+        if (string.IsNullOrWhiteSpace(newProject.Name)) return;
+        newProject.Key = newProject.Key.ToUpper();
+        newProject.AvatarInitials = newProject.Key;
+        var created = await ProjectService.CreateProjectAsync(newProject);
+        showCreate = false;
+
+        // Add current user as admin
+        projects = await ProjectService.GetAllProjectsAsync();
+        foreach (var p in projects)
+            if (!projectStats.ContainsKey(p.Id))
+                projectStats[p.Id] = await ProjectService.GetProjectStatsAsync(p.Id);
+
+        Nav.NavigateTo("/project/" + created.Id + "/board");
+    }
+}

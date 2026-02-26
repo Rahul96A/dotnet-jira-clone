@@ -1,0 +1,456 @@
+﻿@page "/project/{ProjectId:int}/backlog"
+@inject IssueService IssueService
+@inject ProjectService ProjectService
+@inject SprintService SprintService
+@inject UserService UserService
+@inject NavigationManager Nav
+@rendermode InteractiveServer
+
+<PageTitle>Backlog - @(project?.Name ?? "Loading")</PageTitle>
+
+@if (project == null)
+{
+    <div class="loading-spinner">Loading...</div>
+}
+else
+{
+    <div class="page-header">
+        <div class="page-breadcrumb">
+            <a href="/projects">Projects</a>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+            <span>@project.Name</span>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+            <span>Backlog</span>
+        </div>
+        <div class="page-header-top">
+            <h1 class="page-title">Backlog</h1>
+            <div style="display:flex; gap:8px;">
+                <button class="btn btn-secondary" @onclick="ShowCreateSprint">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                    Create Sprint
+                </button>
+                <button class="btn btn-primary" @onclick="ShowCreateIssue">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                    Create Issue
+                </button>
+            </div>
+        </div>
+        <div class="page-tabs">
+            <a class="page-tab" href="/project/@ProjectId/board">Board</a>
+            <a class="page-tab active" href="/project/@ProjectId/backlog">Backlog</a>
+            <a class="page-tab" href="/project/@ProjectId/issues">Issues</a>
+        </div>
+    </div>
+
+    <div style="padding:16px 24px;">
+        <!-- Sprints -->
+        @foreach (var sprint in sprints)
+        {
+            var sprintIssues = sprint.Issues.OrderBy(i => i.Order).ToList();
+            var doneCount = sprintIssues.Count(i => i.Status == IssueStatus.Done);
+            var pct = sprintIssues.Count > 0 ? (double)doneCount / sprintIssues.Count * 100 : 0;
+
+            <div class="sprint-section">
+                <div class="sprint-header" @onclick="() => ToggleSprint(sprint.Id)">
+                    <svg class="sprint-toggle @(collapsedSprints.Contains(sprint.Id) ? "collapsed" : "")" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <polyline points="6 9 12 15 18 9"/>
+                    </svg>
+                    <span class="sprint-name">@sprint.Name</span>
+                    <span class="sprint-badge @sprint.Status.ToString().ToLower()">@sprint.Status</span>
+                    @if (sprint.StartDate.HasValue && sprint.EndDate.HasValue)
+                    {
+                        <span class="sprint-dates">@sprint.StartDate.Value.ToString("MMM dd") - @sprint.EndDate.Value.ToString("MMM dd")</span>
+                    }
+                    <div class="sprint-stats">
+                        <span>@sprintIssues.Count issues</span>
+                        <span>@doneCount done</span>
+                        @{
+                            var sp = sprintIssues.Where(i => i.StoryPoints.HasValue).Sum(i => i.StoryPoints!.Value);
+                            if (sp > 0) { <span>@sp pts</span> }
+                        }
+                    </div>
+                    <div class="progress-bar-wrap" style="min-width:80px;">
+                        <div class="progress-bar-fill" style="width:@pct.ToString("F0")%"></div>
+                    </div>
+                    <div class="sprint-actions" @onclick:stopPropagation>
+                        @if (sprint.Status == SprintStatus.Planned)
+                        {
+                            <button class="btn btn-success btn-sm" @onclick="() => StartSprint(sprint.Id)">Start Sprint</button>
+                        }
+                        else if (sprint.Status == SprintStatus.Active)
+                        {
+                            <button class="btn btn-secondary btn-sm" @onclick="() => CompleteSprint(sprint.Id)">Complete Sprint</button>
+                        }
+                        <button class="btn btn-ghost btn-sm" @onclick="() => AddIssueToSprint(sprint.Id)">+ Issue</button>
+                    </div>
+                </div>
+
+                @if (!collapsedSprints.Contains(sprint.Id))
+                {
+                    <div class="sprint-content">
+                        @if (sprintIssues.Count == 0)
+                        {
+                            <div style="padding:20px; text-align:center; color:var(--text-muted); font-size:13px;">
+                                No issues in this sprint yet. Add issues from the backlog below.
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="issue-list">
+                                <div class="issue-list-header">
+                                    <div></div>
+                                    <div>Key</div>
+                                    <div>Title</div>
+                                    <div>Status</div>
+                                    <div>Priority</div>
+                                    <div>Points</div>
+                                    <div>Assignee</div>
+                                </div>
+                                @foreach (var issue in sprintIssues)
+                                {
+                                    <div class="issue-row" @onclick="() => GoToIssue(issue.Id)">
+                                        <div>@GetTypeIcon(issue.Type)</div>
+                                        <span class="issue-key">@issue.Key</span>
+                                        <div class="issue-title-cell">@issue.Title</div>
+                                        <div>@GetStatusBadge(issue.Status)</div>
+                                        <div>@GetPriorityIcon(issue.Priority)</div>
+                                        <div style="font-size:12px; color:var(--text-secondary);">@(issue.StoryPoints?.ToString() ?? "-")</div>
+                                        <div class="issue-assignee">
+                                            @if (issue.Assignee != null)
+                                            {
+                                                <div class="avatar-sm" style="background-color:@issue.Assignee.AvatarColor; width:20px; height:20px; font-size:8px;">@issue.Assignee.AvatarInitials</div>
+                                                <span style="font-size:12px;">@issue.Assignee.Name.Split(' ')[0]</span>
+                                            }
+                                            else
+                                            {
+                                                <span style="font-size:12px; color:var(--text-muted);">Unassigned</span>
+                                            }
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        }
+
+        <!-- Backlog -->
+        <div class="sprint-section">
+            <div class="sprint-header" @onclick="() => ToggleSprint(0)">
+                <svg class="sprint-toggle @(collapsedSprints.Contains(0) ? "collapsed" : "")" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <polyline points="6 9 12 15 18 9"/>
+                </svg>
+                <span class="sprint-name">Backlog</span>
+                <div class="sprint-stats">
+                    <span>@backlogIssues.Count issues</span>
+                    @{
+                        var backlogSp = backlogIssues.Where(i => i.StoryPoints.HasValue).Sum(i => i.StoryPoints!.Value);
+                        if (backlogSp > 0) { <span>@backlogSp pts</span> }
+                    }
+                </div>
+            </div>
+
+            @if (!collapsedSprints.Contains(0))
+            {
+                <div class="sprint-content">
+                    @if (backlogIssues.Count == 0)
+                    {
+                        <div style="padding:24px; text-align:center; color:var(--text-muted); font-size:13px;">
+                            Your backlog is empty. Create some issues to get started!
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="issue-list">
+                            <div class="issue-list-header">
+                                <div></div>
+                                <div>Key</div>
+                                <div>Title</div>
+                                <div>Status</div>
+                                <div>Priority</div>
+                                <div>Points</div>
+                                <div>Assignee</div>
+                            </div>
+                            @foreach (var issue in backlogIssues)
+                            {
+                                <div class="issue-row" @onclick="() => GoToIssue(issue.Id)">
+                                    <div>@GetTypeIcon(issue.Type)</div>
+                                    <span class="issue-key">@issue.Key</span>
+                                    <div class="issue-title-cell">@issue.Title</div>
+                                    <div>@GetStatusBadge(issue.Status)</div>
+                                    <div>@GetPriorityIcon(issue.Priority)</div>
+                                    <div style="font-size:12px; color:var(--text-secondary);">@(issue.StoryPoints?.ToString() ?? "-")</div>
+                                    <div class="issue-assignee">
+                                        @if (issue.Assignee != null)
+                                        {
+                                            <div class="avatar-sm" style="background-color:@issue.Assignee.AvatarColor; width:20px; height:20px; font-size:8px;">@issue.Assignee.AvatarInitials</div>
+                                            <span style="font-size:12px;">@issue.Assignee.Name.Split(' ')[0]</span>
+                                        }
+                                        else
+                                        {
+                                            <span style="font-size:12px; color:var(--text-muted);">Unassigned</span>
+                                        }
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+}
+
+<!-- Create Issue Modal -->
+@if (showCreateModal)
+{
+    <div class="modal-overlay" @onclick="HideModal">
+        <div class="modal" @onclick:stopPropagation>
+            <div class="modal-header">
+                <h3 class="modal-title">Create Issue</h3>
+                <button class="btn btn-ghost btn-icon" @onclick="HideModal">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+                    </svg>
+                </button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label class="form-label">Type</label>
+                    <select class="form-select" @bind="newIssue.Type">
+                        <option value="@IssueType.Task">Task</option>
+                        <option value="@IssueType.Story">Story</option>
+                        <option value="@IssueType.Bug">Bug</option>
+                        <option value="@IssueType.Epic">Epic</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Title *</label>
+                    <input class="form-control" placeholder="Issue title..." @bind="newIssue.Title" />
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Description</label>
+                    <textarea class="form-control" rows="3" @bind="newIssue.Description"></textarea>
+                </div>
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+                    <div class="form-group">
+                        <label class="form-label">Priority</label>
+                        <select class="form-select" @bind="newIssue.Priority">
+                            <option value="@IssuePriority.Medium">Medium</option>
+                            <option value="@IssuePriority.High">High</option>
+                            <option value="@IssuePriority.Highest">Highest</option>
+                            <option value="@IssuePriority.Low">Low</option>
+                            <option value="@IssuePriority.Lowest">Lowest</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Assignee</label>
+                        <select class="form-select" @bind="newIssue.AssigneeId">
+                            <option value="">Unassigned</option>
+                            @foreach (var m in members)
+                            {
+                                <option value="@m.Id">@m.Name</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Sprint</label>
+                        <select class="form-select" @bind="newIssue.SprintId">
+                            <option value="">Backlog</option>
+                            @foreach (var s in sprints.Where(s => s.Status != SprintStatus.Completed))
+                            {
+                                <option value="@s.Id">@s.Name (@s.Status)</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Story Points</label>
+                        <input type="number" class="form-control" @bind="newIssue.StoryPoints" />
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" @onclick="HideModal">Cancel</button>
+                <button class="btn btn-primary" @onclick="CreateIssue" disabled="@string.IsNullOrWhiteSpace(newIssue.Title)">Create</button>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Create Sprint Modal -->
+@if (showCreateSprintModal)
+{
+    <div class="modal-overlay" @onclick="() => showCreateSprintModal = false">
+        <div class="modal" @onclick:stopPropagation>
+            <div class="modal-header">
+                <h3 class="modal-title">Create Sprint</h3>
+                <button class="btn btn-ghost btn-icon" @onclick="() => showCreateSprintModal = false">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+                    </svg>
+                </button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label class="form-label">Sprint Name</label>
+                    <input class="form-control" @bind="newSprint.Name" placeholder="Sprint 4" />
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Sprint Goal</label>
+                    <textarea class="form-control" rows="2" @bind="newSprint.Goal" placeholder="What do we want to achieve?"></textarea>
+                </div>
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+                    <div class="form-group">
+                        <label class="form-label">Start Date</label>
+                        <input type="date" class="form-control" @bind="newSprint.StartDate" />
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">End Date</label>
+                        <input type="date" class="form-control" @bind="newSprint.EndDate" />
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" @onclick="() => showCreateSprintModal = false">Cancel</button>
+                <button class="btn btn-primary" @onclick="CreateSprint" disabled="@string.IsNullOrWhiteSpace(newSprint.Name)">Create Sprint</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public int ProjectId { get; set; }
+
+    private void GoToIssue(int id) => Nav.NavigateTo("/issue/" + id);
+
+    private Project? project;
+    private List<Sprint> sprints = new();
+    private List<Issue> backlogIssues = new();
+    private List<AppUser> members = new();
+    private HashSet<int> collapsedSprints = new();
+
+    private bool showCreateModal;
+    private Issue newIssue = new();
+
+    private bool showCreateSprintModal;
+    private Sprint newSprint = new();
+
+    private int? addToSprintId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        project = await ProjectService.GetProjectByIdAsync(ProjectId);
+        if (project == null) { Nav.NavigateTo("/projects"); return; }
+        members = await UserService.GetProjectMembersAsync(ProjectId);
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        sprints = await SprintService.GetSprintsByProjectAsync(ProjectId);
+        backlogIssues = await IssueService.GetBacklogIssuesAsync(ProjectId);
+    }
+
+    private void ToggleSprint(int sprintId)
+    {
+        if (collapsedSprints.Contains(sprintId))
+            collapsedSprints.Remove(sprintId);
+        else
+            collapsedSprints.Add(sprintId);
+    }
+
+    private async Task StartSprint(int sprintId)
+    {
+        await SprintService.StartSprintAsync(sprintId);
+        await LoadData();
+    }
+
+    private async Task CompleteSprint(int sprintId)
+    {
+        await SprintService.CompleteSprintAsync(sprintId);
+        await LoadData();
+    }
+
+    private void ShowCreateIssue()
+    {
+        newIssue = new Issue
+        {
+            ProjectId = ProjectId,
+            Type = IssueType.Task,
+            Priority = IssuePriority.Medium,
+            Status = IssueStatus.Todo,
+            ReporterId = 1
+        };
+        showCreateModal = true;
+    }
+
+    private void AddIssueToSprint(int sprintId)
+    {
+        ShowCreateIssue();
+        newIssue.SprintId = sprintId;
+    }
+
+    private void HideModal() => showCreateModal = false;
+
+    private async Task CreateIssue()
+    {
+        if (string.IsNullOrWhiteSpace(newIssue.Title)) return;
+        var issues = await IssueService.GetIssuesByProjectAsync(ProjectId);
+        newIssue.Key = $"{project!.Key}-{issues.Count + 1}";
+        newIssue.ProjectId = ProjectId;
+        newIssue.ReporterId = 1;
+        await IssueService.CreateIssueAsync(newIssue);
+        showCreateModal = false;
+        await LoadData();
+    }
+
+    private void ShowCreateSprint()
+    {
+        var num = sprints.Count + 1;
+        newSprint = new Sprint
+        {
+            Name = $"Sprint {num}",
+            ProjectId = ProjectId,
+            StartDate = DateTime.Today
+        };
+        showCreateSprintModal = true;
+    }
+
+    private async Task CreateSprint()
+    {
+        if (string.IsNullOrWhiteSpace(newSprint.Name)) return;
+        newSprint.ProjectId = ProjectId;
+        await SprintService.CreateSprintAsync(newSprint);
+        showCreateSprintModal = false;
+        await LoadData();
+    }
+
+    private MarkupString GetTypeIcon(IssueType type) => type switch
+    {
+        IssueType.Epic => new MarkupString("<svg width='16' height='16' viewBox='0 0 24 24' fill='#6554C0'><polygon points='13 2 3 14 12 14 11 22 21 10 12 10 13 2'/></svg>"),
+        IssueType.Story => new MarkupString("<svg width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='#36B37E' stroke-width='2'><path d='M12 2L2 7l10 5 10-5-10-5z'/></svg>"),
+        IssueType.Bug => new MarkupString("<svg width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='#FF5630' stroke-width='2'><circle cx='12' cy='12' r='10'/></svg>"),
+        IssueType.Task => new MarkupString("<svg width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='#4C9AFF' stroke-width='2'><polyline points='9 11 12 14 22 4'/><path d='M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11'/></svg>"),
+        _ => new MarkupString("<svg width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='#999' stroke-width='2'><rect x='3' y='3' width='18' height='18'/></svg>")
+    };
+
+    private MarkupString GetStatusBadge(IssueStatus status) => status switch
+    {
+        IssueStatus.Todo => new MarkupString("<span class='badge badge-todo'>To Do</span>"),
+        IssueStatus.InProgress => new MarkupString("<span class='badge badge-inprogress'>In Progress</span>"),
+        IssueStatus.InReview => new MarkupString("<span class='badge badge-inreview'>In Review</span>"),
+        IssueStatus.Done => new MarkupString("<span class='badge badge-done'>Done</span>"),
+        _ => new MarkupString("")
+    };
+
+    private MarkupString GetPriorityIcon(IssuePriority priority) => priority switch
+    {
+        IssuePriority.Highest => new MarkupString("<span class='priority-highest' title='Highest'>&#9650;&#9650;</span>"),
+        IssuePriority.High => new MarkupString("<span class='priority-high' title='High'>&#9650;</span>"),
+        IssuePriority.Medium => new MarkupString("<span class='priority-medium' title='Medium'>&#9679;</span>"),
+        IssuePriority.Low => new MarkupString("<span class='priority-low' title='Low'>&#9660;</span>"),
+        IssuePriority.Lowest => new MarkupString("<span class='priority-lowest' title='Lowest'>&#9660;&#9660;</span>"),
+        _ => new MarkupString("")
+    };
+}

@@ -1,0 +1,37 @@
+## .NET / ASP.NET Core
+
+# Build outputs
+bin/
+obj/
+
+# User-specific files
+*.user
+*.suo
+.vs/
+
+# SQLite database files
+*.db
+*.db-shm
+*.db-wal
+
+# NuGet packages
+*.nupkg
+packages/
+
+# Publish output
+publish/
+**/publish/
+
+# Secrets & config overrides
+appsettings.Development.json
+secrets.json
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Claude preview/launch config (optional - remove if you want to keep it)
+# .claude/

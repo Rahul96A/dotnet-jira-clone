@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "JiraDashboard",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": ["run", "--project", "JiraDashboard", "--no-build", "--urls", "http://localhost:5287"],
+      "port": 5287,
+      "autoPort": false
+    }
+  ]
+}

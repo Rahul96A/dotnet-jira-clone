@@ -1,0 +1,448 @@
+@page "/project/{ProjectId:int}/board"
+@inject IssueService IssueService
+@inject ProjectService ProjectService
+@inject SprintService SprintService
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+@rendermode InteractiveServer
+
+<PageTitle>Board - @(project?.Name ?? "Loading")</PageTitle>
+
+@if (project == null)
+{
+    <div class="loading-spinner">Loading...</div>
+}
+else
+{
+    <div class="page-header">
+        <div class="page-breadcrumb">
+            <a href="/projects">Projects</a>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+            <span>@project.Name</span>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+            <span>Board</span>
+        </div>
+        <div class="page-header-top">
+            <h1 class="page-title">@project.Name Board</h1>
+            <div style="display:flex; gap:8px; align-items:center;">
+                @if (activeSprint != null)
+                {
+                    <div style="display:flex; align-items:center; gap:8px;">
+                        <span class="sprint-badge active">@activeSprint.Name</span>
+                        <span style="font-size:12px; color:var(--text-secondary);">
+                            @activeSprint.StartDate?.ToString("MMM dd") - @activeSprint.EndDate?.ToString("MMM dd")
+                        </span>
+                    </div>
+                }
+                <button class="btn btn-primary" @onclick="ShowCreateIssue">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                    Create Issue
+                </button>
+            </div>
+        </div>
+        <div class="page-tabs">
+            <a class="page-tab" href="/project/@ProjectId/board">Board</a>
+            <a class="page-tab" href="/project/@ProjectId/backlog">Backlog</a>
+            <a class="page-tab" href="/project/@ProjectId/issues">Issues</a>
+        </div>
+    </div>
+
+    <!-- Toolbar -->
+    <div class="board-toolbar">
+        <div class="search-input-wrap">
+            <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+            </svg>
+            <input class="search-input" placeholder="Search issues..." @bind="searchQuery" @bind:event="oninput" />
+        </div>
+
+        <!-- Assignee filter -->
+        <div class="assignee-filter">
+            @foreach (var member in members)
+            {
+                <div class="avatar-sm @(filterAssignee == member.Id ? "ring" : "")"
+                     style="background-color:@member.AvatarColor; cursor:pointer; border:2px solid @(filterAssignee == member.Id ? "var(--jira-blue)" : "transparent"); title='@member.Name'"
+                     @onclick="() => ToggleAssigneeFilter(member.Id)"
+                     title="@member.Name">
+                    @member.AvatarInitials
+                </div>
+            }
+        </div>
+
+        <!-- Type filter -->
+        <select class="filter-btn" @bind="filterType">
+            <option value="">All Types</option>
+            <option value="Epic">Epic</option>
+            <option value="Story">Story</option>
+            <option value="Bug">Bug</option>
+            <option value="Task">Task</option>
+        </select>
+
+        <!-- Priority filter -->
+        <select class="filter-btn" @bind="filterPriority">
+            <option value="">All Priorities</option>
+            <option value="Highest">Highest</option>
+            <option value="High">High</option>
+            <option value="Medium">Medium</option>
+            <option value="Low">Low</option>
+            <option value="Lowest">Lowest</option>
+        </select>
+
+        @if (HasActiveFilter)
+        {
+            <button class="btn btn-ghost btn-sm" @onclick="ClearFilters">Clear filters</button>
+        }
+    </div>
+
+    <!-- Kanban Board -->
+    <div class="kanban-container">
+        @if (columns == null)
+        {
+            <div class="loading-spinner">Loading board...</div>
+        }
+        else
+        {
+            <div class="kanban-board">
+                @foreach (var col in columnDefs)
+                {
+                    var colIssues = GetFilteredIssues(col.Status);
+                    <div class="kanban-column col-@col.CssClass"
+                         @ondragover:preventDefault
+                         @ondragover="() => OnDragOver(col.Status)"
+                         @ondrop="() => OnDrop(col.Status)">
+
+                        <div class="kanban-column-header">
+                            <div class="kanban-column-title">
+                                <div style="width:8px; height:8px; border-radius:50%; background:@col.Color;"></div>
+                                @col.Label
+                                <span class="kanban-count">@colIssues.Count</span>
+                            </div>
+                        </div>
+
+                        <div class="kanban-column-body @(dragOverColumn == col.Status ? "drag-over" : "")">
+                            @foreach (var issue in colIssues)
+                            {
+                                <div class="kanban-card @(draggingIssueId == issue.Id ? "dragging" : "")"
+                                     draggable="true"
+                                     @ondragstart="() => OnDragStart(issue.Id)"
+                                     @ondragend="OnDragEnd">
+
+                                    <div class="kanban-card-header">
+                                        @GetTypeIconSvg(issue.Type)
+                                        @GetPriorityIconSvg(issue.Priority)
+                                        <span style="flex:1"></span>
+                                    </div>
+
+                                    <a class="kanban-card-title" href="/issue/@issue.Id">@issue.Title</a>
+
+                                    @if (issue.Labels.Any())
+                                    {
+                                        <div class="card-labels">
+                                            @foreach (var il in issue.Labels.Take(2))
+                                            {
+                                                <span class="label-chip" style="background-color:@il.Label.Color">@il.Label.Name</span>
+                                            }
+                                        </div>
+                                    }
+
+                                    <div class="kanban-card-footer">
+                                        <div class="kanban-card-meta">
+                                            <span class="card-key">@issue.Key</span>
+                                            @if (issue.StoryPoints.HasValue)
+                                            {
+                                                <span class="card-points">@issue.StoryPoints</span>
+                                            }
+                                            @if (issue.Comments.Any())
+                                            {
+                                                <span class="comment-count">
+                                                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                                        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+                                                    </svg>
+                                                    @issue.Comments.Count
+                                                </span>
+                                            }
+                                        </div>
+                                        @if (issue.Assignee != null)
+                                        {
+                                            <div class="avatar-sm" style="background-color:@issue.Assignee.AvatarColor" title="@issue.Assignee.Name">
+                                                @issue.Assignee.AvatarInitials
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <div class="avatar-sm" style="background:#DFE1E6; color:#42526E; font-size:11px;" title="Unassigned">?</div>
+                                        }
+                                    </div>
+                                </div>
+                            }
+
+                            @if (!colIssues.Any())
+                            {
+                                <div style="text-align:center; padding:20px; color:var(--text-muted); font-size:12px;">
+                                    Drop issues here
+                                </div>
+                            }
+                        </div>
+
+                        <button class="kanban-add-btn" @onclick="() => ShowCreateIssueInColumn(col.Status)">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+                            </svg>
+                            Create issue
+                        </button>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+}
+
+<!-- Create Issue Modal -->
+@if (showCreateModal)
+{
+    <div class="modal-overlay" @onclick="HideCreateIssue">
+        <div class="modal" @onclick:stopPropagation>
+            <div class="modal-header">
+                <h3 class="modal-title">Create Issue</h3>
+                <button class="btn btn-ghost btn-icon" @onclick="HideCreateIssue">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+                    </svg>
+                </button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label class="form-label">Issue Type</label>
+                    <select class="form-select" @bind="newIssue.Type">
+                        <option value="@IssueType.Task">Task</option>
+                        <option value="@IssueType.Story">Story</option>
+                        <option value="@IssueType.Bug">Bug</option>
+                        <option value="@IssueType.Epic">Epic</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Title <span style="color:red">*</span></label>
+                    <input class="form-control" placeholder="Issue title..." @bind="newIssue.Title" />
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Description</label>
+                    <textarea class="form-control" rows="3" placeholder="Add a description..." @bind="newIssue.Description"></textarea>
+                </div>
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+                    <div class="form-group">
+                        <label class="form-label">Priority</label>
+                        <select class="form-select" @bind="newIssue.Priority">
+                            <option value="@IssuePriority.Lowest">Lowest</option>
+                            <option value="@IssuePriority.Low">Low</option>
+                            <option value="@IssuePriority.Medium">Medium</option>
+                            <option value="@IssuePriority.High">High</option>
+                            <option value="@IssuePriority.Highest">Highest</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Assignee</label>
+                        <select class="form-select" @bind="newIssue.AssigneeId">
+                            <option value="">Unassigned</option>
+                            @foreach (var m in members)
+                            {
+                                <option value="@m.Id">@m.Name</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Story Points</label>
+                        <input type="number" class="form-control" @bind="newIssue.StoryPoints" min="0" max="100" />
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Due Date</label>
+                        <input type="date" class="form-control" @bind="newIssue.DueDate" />
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" @onclick="HideCreateIssue">Cancel</button>
+                <button class="btn btn-primary" @onclick="CreateIssue" disabled="@string.IsNullOrWhiteSpace(newIssue.Title)">Create</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public int ProjectId { get; set; }
+
+    private Project? project;
+    private Sprint? activeSprint;
+    private Dictionary<IssueStatus, List<Issue>>? columns;
+    private List<AppUser> members = new();
+
+    // Drag state
+    private int? draggingIssueId;
+    private IssueStatus? dragOverColumn;
+
+    // Filters
+    private string searchQuery = "";
+    private int? filterAssignee;
+    private string filterType = "";
+    private string filterPriority = "";
+
+    // Create modal
+    private bool showCreateModal;
+    private Issue newIssue = new();
+    private IssueStatus createInColumn = IssueStatus.Todo;
+
+    private bool HasActiveFilter => !string.IsNullOrWhiteSpace(searchQuery) || filterAssignee.HasValue || !string.IsNullOrWhiteSpace(filterType) || !string.IsNullOrWhiteSpace(filterPriority);
+
+    private record ColumnDef(IssueStatus Status, string Label, string CssClass, string Color);
+    private readonly List<ColumnDef> columnDefs = new()
+    {
+        new(IssueStatus.Todo, "TO DO", "todo", "#DFE1E6"),
+        new(IssueStatus.InProgress, "IN PROGRESS", "inprogress", "#0052CC"),
+        new(IssueStatus.InReview, "IN REVIEW", "inreview", "#FF991F"),
+        new(IssueStatus.Done, "DONE", "done", "#36B37E"),
+    };
+
+    [Inject] UserService UserService { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        project = await ProjectService.GetProjectByIdAsync(ProjectId);
+        if (project == null) { Nav.NavigateTo("/projects"); return; }
+
+        activeSprint = await SprintService.GetActiveSprintAsync(ProjectId);
+        members = await UserService.GetProjectMembersAsync(ProjectId);
+
+        await LoadBoard();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (project != null && project.Id != ProjectId)
+        {
+            project = await ProjectService.GetProjectByIdAsync(ProjectId);
+            activeSprint = await SprintService.GetActiveSprintAsync(ProjectId);
+            members = await UserService.GetProjectMembersAsync(ProjectId);
+            await LoadBoard();
+        }
+    }
+
+    private async Task LoadBoard()
+    {
+        int? sprintId = activeSprint?.Id;
+        columns = await IssueService.GetKanbanBoardAsync(ProjectId, sprintId);
+    }
+
+    private List<Issue> GetFilteredIssues(IssueStatus status)
+    {
+        if (columns == null) return new();
+        var issues = columns.GetValueOrDefault(status) ?? new();
+
+        return issues.Where(i =>
+        {
+            if (!string.IsNullOrWhiteSpace(searchQuery) &&
+                !i.Title.Contains(searchQuery, StringComparison.OrdinalIgnoreCase) &&
+                !i.Key.Contains(searchQuery, StringComparison.OrdinalIgnoreCase))
+                return false;
+            if (filterAssignee.HasValue && i.AssigneeId != filterAssignee)
+                return false;
+            if (!string.IsNullOrWhiteSpace(filterType) && i.Type.ToString() != filterType)
+                return false;
+            if (!string.IsNullOrWhiteSpace(filterPriority) && i.Priority.ToString() != filterPriority)
+                return false;
+            return true;
+        }).ToList();
+    }
+
+    private void ToggleAssigneeFilter(int userId)
+    {
+        filterAssignee = filterAssignee == userId ? null : userId;
+    }
+
+    private void ClearFilters()
+    {
+        searchQuery = "";
+        filterAssignee = null;
+        filterType = "";
+        filterPriority = "";
+    }
+
+    // Drag and drop
+    private void OnDragStart(int issueId) => draggingIssueId = issueId;
+    private void OnDragEnd() { draggingIssueId = null; dragOverColumn = null; }
+    private void OnDragOver(IssueStatus status) => dragOverColumn = status;
+
+    private async Task OnDrop(IssueStatus newStatus)
+    {
+        if (!draggingIssueId.HasValue) return;
+
+        var issueId = draggingIssueId.Value;
+        draggingIssueId = null;
+        dragOverColumn = null;
+
+        // Update status
+        await IssueService.UpdateIssueStatusAsync(issueId, newStatus);
+
+        // Refresh board
+        await LoadBoard();
+        StateHasChanged();
+    }
+
+    private void ShowCreateIssue()
+    {
+        newIssue = new Issue
+        {
+            ProjectId = ProjectId,
+            SprintId = activeSprint?.Id,
+            Status = IssueStatus.Todo,
+            Priority = IssuePriority.Medium,
+            Type = IssueType.Task,
+            ReporterId = 1
+        };
+        showCreateModal = true;
+    }
+
+    private void ShowCreateIssueInColumn(IssueStatus status)
+    {
+        ShowCreateIssue();
+        newIssue.Status = status;
+    }
+
+    private void HideCreateIssue() => showCreateModal = false;
+
+    private async Task CreateIssue()
+    {
+        if (string.IsNullOrWhiteSpace(newIssue.Title)) return;
+
+        // Generate key
+        var issueCount = await Task.Run(async () =>
+        {
+            var issues = await IssueService.GetIssuesByProjectAsync(ProjectId);
+            return issues.Count + 1;
+        });
+        newIssue.Key = $"{project!.Key}-{issueCount}";
+        newIssue.ProjectId = ProjectId;
+        newIssue.ReporterId = 1;
+
+        await IssueService.CreateIssueAsync(newIssue);
+        showCreateModal = false;
+        await LoadBoard();
+    }
+
+    private MarkupString GetTypeIconSvg(IssueType type) => type switch
+    {
+        IssueType.Epic => new MarkupString("<svg width='14' height='14' viewBox='0 0 24 24' fill='#6554C0' class='type-epic'><polygon points='13 2 3 14 12 14 11 22 21 10 12 10 13 2'/></svg>"),
+        IssueType.Story => new MarkupString("<svg width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='#36B37E' stroke-width='2'><path d='M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5'/></svg>"),
+        IssueType.Bug => new MarkupString("<svg width='14' height='14' viewBox='0 0 24 24' fill='#FF5630'><circle cx='12' cy='12' r='10'/></svg>"),
+        IssueType.Task => new MarkupString("<svg width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='#4C9AFF' stroke-width='2'><polyline points='9 11 12 14 22 4'/><path d='M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11'/></svg>"),
+        _ => new MarkupString("<svg width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='#4C9AFF' stroke-width='2'><rect x='3' y='3' width='18' height='18' rx='1'/></svg>")
+    };
+
+    private MarkupString GetPriorityIconSvg(IssuePriority priority) => priority switch
+    {
+        IssuePriority.Highest => new MarkupString("<svg width='14' height='14' viewBox='0 0 24 24' fill='#FF5630'><path d='M12 2 L22 18 L2 18 Z'/><path d='M12 8 L19 20 L5 20 Z' fill='#FF5630' transform='translate(0,4)'/></svg>"),
+        IssuePriority.High => new MarkupString("<svg width='14' height='14' viewBox='0 0 24 24' fill='#FF7452'><path d='M12 2 L22 18 L2 18 Z'/></svg>"),
+        IssuePriority.Medium => new MarkupString("<svg width='14' height='14' viewBox='0 0 24 24' fill='#FF991F'><rect x='2' y='10' width='20' height='4'/></svg>"),
+        IssuePriority.Low => new MarkupString("<svg width='14' height='14' viewBox='0 0 24 24' fill='#2684FF'><path d='M12 22 L22 6 L2 6 Z'/></svg>"),
+        IssuePriority.Lowest => new MarkupString("<svg width='14' height='14' viewBox='0 0 24 24' fill='#57D9A3'><path d='M12 22 L22 6 L2 6 Z'/></svg>"),
+        _ => new MarkupString("")
+    };
+}
