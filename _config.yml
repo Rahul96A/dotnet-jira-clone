@@ -1,0 +1,6 @@
+title: "dotnet-jira-clone"
+exclude:
+  - ".Net.sln"
+  - ".claude"
+  - ".gitignore"
+  - "JiraDashboard"
